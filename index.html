@@ -55,7 +55,12 @@ nav.tabs button.on{color:var(--accent);font-weight:700}
 .item .memo{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .amt{font-weight:700;white-space:nowrap}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
-.dayhead{font-size:12px;color:var(--sub);margin:14px 0 2px;font-weight:700}
+.dayhead{font-size:12px;color:var(--sub);margin:14px 0 2px;font-weight:700;display:flex;justify-content:space-between;gap:8px}
+.item .ttl{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .sub{font-size:12.5px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .memo{opacity:.85}
+.bkbanner.slim{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:13px}.bkbanner.slim span{flex:1}
+.itemwrap{border-bottom:1px solid var(--line);padding-bottom:8px}.itemwrap .item{border-bottom:0;padding-bottom:6px}.itemwrap .reclass{margin:0}
 .donutwrap{display:flex;justify-content:center;margin:6px 0 14px}
 .donut{width:190px;height:190px;border-radius:50%;position:relative}
 .donut::after{content:"";position:absolute;inset:34px;border-radius:50%;background:var(--card)}
@@ -386,7 +391,7 @@ const idb = (mode, fn) => new Promise((res, rej) => {
   rq.onerror = () => rej(rq.error);
   rq.onsuccess = () => { const tx = rq.result.transaction('h', mode), r = fn(tx.objectStore('h')); tx.oncomplete = () => res(r.result); tx.onerror = () => rej(tx.error); };
 });
-let abDir = null, abState = 'off', abTimer = null, abBusy = false; // off | ready | needperm
+let abHide = false, abDir = null, abState = 'off', abTimer = null, abBusy = false; // off | ready | needperm
 async function abInit() {
   abDir = null; abState = 'off'; if (!FSA) return;
   try {
@@ -431,7 +436,7 @@ function backupAge() { const t = metaGet().lastBackup; return t ? Math.floor((Da
 function backupBanner() { return syBanner() + backupBanner0(); }
 function backupBanner0() {
   if (!state.data || !state.data.expenses.length) return '';
-  if (abState === 'needperm') return `<div class="note bkbanner">🔒 自動バックアップが止まっています。ボタンを押して再開してください。<div class="row" style="margin-top:8px"><button class="btn primary" data-act="abResume">自動バックアップを再開</button></div></div>`;
+  if (abState === 'needperm') { if (abHide && state.tab !== 'settings') return ''; return state.tab === 'settings' ? `<div class="note bkbanner">🔒 フォルダへの自動バックアップが止まっています(ブラウザを開き直すと、許可の確認が必要になります)。<div class="row" style="margin-top:8px"><button class="btn primary" data-act="abResume">再開する</button></div></div>` : `<div class="note bkbanner slim"><span>🔒 フォルダ自動バックアップが停止中</span><button class="btn sm primary" data-act="abResume">再開</button><button class="btn sm" data-act="abHide" aria-label="今回は非表示">✕</button></div>`; }
   if (abState === 'ready') return '';
   const a = backupAge();
   if (a !== null && a < 7) return '';
@@ -562,7 +567,7 @@ async function doUnlock() {
 }
 function onUnlocked() {
   clearInterval(lockInterval);
-  state.unlocked = true; state.tab = 'add'; state.month = ym(today()); state.form = blankForm(); state.filterCat = ''; state.filterPay = ''; state.editCat = null; state.sum = defaultSum(); state.dash = { month: ym(today()), cat: '' }; state.fx = { month: ym(today()), edit: null };
+  state.unlocked = true; state.tab = 'add'; state.month = ym(today()); state.form = blankForm(); state.filterCat = ''; state.filterPay = ''; state.histQ = ''; state.editCat = null; state.sum = defaultSum(); state.dash = { month: ym(today()), cat: '' }; state.fx = { month: ym(today()), edit: null };
   renderMain(); bump(); syInit();
   try { navigator.storage?.persist?.(); } catch {}
   abInit().then(() => { if (state.unlocked) { if (abState === 'ready') abWrite().catch(() => {}); renderView(); } });
@@ -629,9 +634,9 @@ function filterCatOptions(sel, allLabel) { // 絞り込み用。「大項目(す
     const k = kidsOf(t.id);
     h += k.length ? `<optgroup label="${esc(t.name)}"><option value="p:${esc(t.id)}" ${sel === 'p:' + t.id ? 'selected' : ''}>${esc(t.name)}(すべて)</option>${k.map(c => `<option value="${esc(c.id)}" ${sel === c.id ? 'selected' : ''}>${esc(catName(c.id))}</option>`).join('')}</optgroup>` : `<option value="${esc(t.id)}" ${sel === t.id ? 'selected' : ''}>${esc(t.name)}</option>`;
   }
-  return h + `<option value="__none" ${sel === '__none' ? 'selected' : ''}>未分類</option>`;
+  return h + `<option value="__none" ${sel === '__none' ? 'selected' : ''}>未分類</option>` + (allLabel === 'すべてのカテゴリ' && state.tab === 'history' ? `<option value="__other" ${sel === '__other' ? 'selected' : ''}>「その他」だけ(整理用)</option>` : '');
 }
-function catMatch(e, f) { if (!f) return true; if (f === '__none') return !catById(e.categoryId); if (f.startsWith('p:')) return topOf(e.categoryId)?.id === f.slice(2); return e.categoryId === f; }
+function catMatch(e, f) { if (!f) return true; if (f === '__other') return catById(e.categoryId)?.name === 'その他'; if (f === '__none') return !catById(e.categoryId); if (f.startsWith('p:')) return topOf(e.categoryId)?.id === f.slice(2); return e.categoryId === f; }
 const catPathNorm = s => String(s || '').normalize('NFKC').replace(/\s*[›>»\/]\s*/g, '›').replace(/\s+/g, '').toLowerCase();
 function resolveCat(aiName) { // AIの答え(「大項目 › 小項目」)を、いまのカテゴリのどれかに結びつける
   const t = catPathNorm(aiName); if (!t) return null;
@@ -1036,40 +1041,66 @@ async function handleFile(file) {
 }
 
 /* ----- 履歴画面 ----- */
-function viewHistory() {
-  const f = state.filterCat;
-  const pf = state.filterPay;
-  const list = state.data.expenses.filter(e => ym(e.date) === state.month && (!pf || (pf === '__none' ? !e.pay : e.pay === pf)) && catMatch(e, f))
-    .sort((a, b) => b.date.localeCompare(a.date) || a.createdAt - b.createdAt);
+const dayLabelY = d => d.slice(0, 4) + '/' + dayLabel(d);
+function histMatchQ(e, q) { // 検索語(空白で区切るとAND)。お店・品目・カテゴリ・支払い・金額が対象
+  const hay = normName0([e.store, e.memo, catName(e.categoryId || null), e.pay, String(e.amount), e.date].join(' '));
+  return q.split(/\s+/).filter(Boolean).every(w => hay.includes(normName0(w)));
+}
+const normName0 = s => String(s || '').normalize('NFKC').toLowerCase();
+function histRow(en, reclass) {
+  const e = en.rep, multi = en.members.length > 1, fx = !multi && e.id.startsWith('fx-');
+  const sum = en.members.reduce((s, x) => s + x.amount, 0);
+  let title, sub, memo = '', col;
+  if (multi) {
+    const m = new Map(); en.members.forEach(x => m.set(x.categoryId || '', (m.get(x.categoryId || '') || 0) + x.amount));
+    const cats = [...m.entries()].sort((a, b) => b[1] - a[1]);
+    title = esc(e.store || en.members.map(x => x.memo).find(Boolean) || '(お店の名前なし)') + ` <span class="small">🧾${en.members.length}品目</span>`;
+    sub = (cats.length === 1 ? catName(cats[0][0] || null) : cats.map(([id, v], i) => `${i && id && topOf(id)?.id === topOf(cats[0][0])?.id ? catById(id).name : catName(id || null)} ${yen(v)}`).join(' ・ ')) + (e.pay ? ' ・ ' + e.pay : '');
+    memo = [...en.members].sort((a, b) => a.createdAt - b.createdAt).map(x => x.memo).filter(Boolean).join('、');
+    col = catColor(cats[0][0] || null);
+  } else {
+    const t = e.store || e.memo || catName(e.categoryId || null);
+    title = (fx ? '🔁 ' : '') + esc(t);
+    sub = catName(e.categoryId || null) + (e.pay ? ' ・ ' + e.pay : '');
+    memo = e.store && e.memo && e.memo !== t ? e.memo : '';
+    col = catColor(e.categoryId || null);
+  }
+  const body = `<div class="item" data-act="edit" data-id="${esc(e.id)}"><span class="dot" style="background:${col}"></span><div class="grow"><div class="ttl">${title}</div><div class="sub">${esc(sub)}</div>${memo ? `<div class="memo">${esc(memo)}</div>` : ''}</div><div class="amt">${yen(sum)}</div></div>`;
+  if (!reclass) return body;
+  return `<div class="itemwrap">${body}<select class="fld reclass" data-reclass="${esc(e.id)}" aria-label="カテゴリを移す">${catOptions('').replace('カテゴリを選ぶ', '→ 移す先のカテゴリを選ぶ')}</select></div>`;
+}
+function histListHtml() {
+  const f = state.filterCat, pf = state.filterPay, q = (state.histQ || '').trim();
+  const list = state.data.expenses.filter(e => (q || ym(e.date) === state.month) && (!pf || (pf === '__none' ? !e.pay : e.pay === pf)) && catMatch(e, f) && (!q || histMatchQ(e, q)))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
   const total = list.reduce((s, e) => s + e.amount, 0);
-  const entries = [], groups = new Map();
+  const entries = [], groups = new Map(), dayTot = new Map();
   for (const e of list) {
+    dayTot.set(e.date, (dayTot.get(e.date) || 0) + e.amount);
     if (!f && e.receiptId) {
       const key = e.receiptId + '|' + e.date;
       if (!groups.has(key)) { const g = { rep: e, members: [] }; groups.set(key, g); entries.push(g); }
       groups.get(key).members.push(e);
     } else entries.push({ rep: e, members: [e] });
   }
-  let html = monthNav() + `<section class="card"><select class="fld" id="filterCat" aria-label="カテゴリで絞り込み" style="margin-top:0">${filterCatOptions(f, 'すべてのカテゴリ')}</select>
-    <select class="fld" id="filterPay" aria-label="支払い方法で絞り込み"><option value="">すべての支払い方法</option>${PAY.map(x => `<option value="${esc(x)}" ${pf === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__none" ${pf === '__none' ? 'selected' : ''}>未設定</option></select>
-    <div class="small" style="margin-top:10px">${entries.length}件の合計</div><div class="total">${yen(total)}</div></section>`;
-  if (!entries.length) return html + `<div class="empty">この月の支出はありません</div>`;
+  const reclass = f === '__other' || f === '__none';
+  let html = `<section class="card"><div class="small">${q ? `「${esc(q)}」を全期間から検索 ・ ` : ''}${entries.length}件の合計</div><div class="total">${yen(total)}</div></section>`;
+  if (reclass) html += `<div class="note">「${f === '__other' ? 'その他' : '未分類'}」の記録です。各行の下のメニューから、正しいカテゴリへ移せます。移すと、この一覧から消えます。</div>`;
+  if (!entries.length) return html + `<div class="empty">${q ? '見つかりませんでした' : reclass ? '整理する記録はありません' : 'この月の支出はありません'}</div>`;
   html += `<section class="card">`;
   let last = '';
   for (const en of entries) {
     const e = en.rep;
-    if (e.date !== last) { html += `<div class="dayhead">${dayLabel(e.date)}</div>`; last = e.date; }
-    if (en.members.length > 1) {
-      const m = new Map(); en.members.forEach(x => m.set(x.categoryId || '', (m.get(x.categoryId || '') || 0) + x.amount));
-      const cats = [...m.entries()].sort((a, b) => b[1] - a[1]);
-      const sum = en.members.reduce((s, x) => s + x.amount, 0);
-      html += `<div class="item" data-act="edit" data-id="${esc(e.id)}"><span class="dot" style="background:${catColor(cats[0][0] || null)}"></span><div class="grow"><div>${esc(e.store || '(お店の名前なし)')} <span class="small">🧾${en.members.length}品目${e.pay ? ' ・' + esc(e.pay) : ''}</span></div><div class="memo">${esc(cats.map(([id, v]) => `${catName(id || null)} ${yen(v)}`).join(' ・ '))}</div></div><div class="amt">${yen(sum)}</div></div>`;
-    } else {
-      const sub = [e.store, e.memo, e.pay].filter(Boolean).join(' / ');
-      html += `<div class="item" data-act="edit" data-id="${esc(e.id)}"><span class="dot" style="background:${catColor(e.categoryId)}"></span><div class="grow"><div>${e.id.startsWith('fx-') ? '🔁 ' : ''}${esc(catName(e.categoryId))}</div>${sub ? `<div class="memo">${esc(sub)}</div>` : ''}</div><div class="amt">${yen(e.amount)}</div></div>`;
-    }
+    if (e.date !== last) { html += `<div class="dayhead"><span>${q ? dayLabelY(e.date) : dayLabel(e.date)}</span><span>${yen(dayTot.get(e.date))}</span></div>`; last = e.date; }
+    html += histRow(en, reclass);
   }
   return html + `</section><div class="small" style="text-align:center">行をタップすると編集・削除できます(🧾はレシート単位)</div>`;
+}
+function viewHistory() {
+  const f = state.filterCat, pf = state.filterPay;
+  return `<div id="histNav" ${state.histQ && state.histQ.trim() ? 'hidden' : ''}>${monthNav()}</div><section class="card"><input class="fld" id="histQ" type="search" placeholder="🔍 検索(お店・品目・金額など)" value="${esc(state.histQ || '')}" aria-label="履歴を検索" style="margin-top:0" autocomplete="off">
+    <select class="fld" id="filterCat" aria-label="カテゴリで絞り込み">${filterCatOptions(f, 'すべてのカテゴリ')}</select>
+    <select class="fld" id="filterPay" aria-label="支払い方法で絞り込み"><option value="">すべての支払い方法</option>${PAY.map(x => `<option value="${esc(x)}" ${pf === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__none" ${pf === '__none' ? 'selected' : ''}>未設定</option></select></section><div id="histList">${histListHtml()}</div>`;
 }
 
 /* ----- 分析ダッシュボード(時系列・前月比・前年比など)。同期していれば、ほかの端末でも同じ内容を見られる ----- */
@@ -1935,6 +1966,7 @@ const actions = {
   exportEnc: () => exportEnc(),
   abChoose: () => abChoose(),
   abResume: () => abResume(),
+  abHide: () => { abHide = true; renderView(); },
   abNow: () => abWrite(true),
   abOff: () => abOff(),
   importPick: () => $('#importFile')?.click(),
@@ -1947,6 +1979,7 @@ app.addEventListener('click', e => {
 });
 app.addEventListener('input', e => {
   const t = e.target, f = state.form;
+  if (t.id === 'histQ') { if (!e.isComposing) histSearch(t.value); return; }
   if (t.id === 'fDate') { f.date = t.value; unAiTop('date'); }
   else if (t.id === 'fStore') { f.store = t.value; unAiTop('store'); }
   else if (t.id === 'fPay') { f.pay = t.value; unAiTop('pay'); }
@@ -1958,8 +1991,11 @@ app.addEventListener('input', e => {
     else if (t.dataset.f === 'excl') { r.excl = t.value; unAiRow(r, 'excl', t); recalcIncl(r, +t.dataset.i); }
   }
 });
+app.addEventListener('compositionend', e => { if (e.target.id === 'histQ') histSearch(e.target.value); });
+function histSearch(v) { state.histQ = v; const l = document.getElementById('histList'); if (!l) return; l.innerHTML = histListHtml(); const n = document.getElementById('histNav'); if (n) n.hidden = !!v.trim(); }
 app.addEventListener('change', e => {
   const t = e.target, id = t.id;
+  if (t.dataset.reclass) { const x = state.data.expenses.find(z => z.id === t.dataset.reclass); if (x && t.value && catById(t.value)) { x.categoryId = t.value; const k = normName(x.memo); if (k && !ambigIds().includes(t.value)) { delete state.data.learn[k]; state.data.learn[k] = t.value; } persist(); toast('カテゴリを移しました'); histSearch(state.histQ || ''); } return; }
   if (t.dataset.f === 'cat') { const r = state.form.rows[+t.dataset.i]; if (r) { r.categoryId = t.value; r.unsure = false; unAiRow(r, 'category', t); t.classList.remove('unsure'); t.closest('label')?.querySelector('.warnTag')?.remove(); t.closest('.irow')?.style.setProperty('--cc', catColor(t.value)); refreshAiNote(); } }
   else if (t.dataset.f === 'rate') { const r = state.form.rows[+t.dataset.i]; if (r) { r.rate = +t.value === 8 ? 8 : 10; recalcIncl(r, +t.dataset.i); } }
   else if (id === 'sFrom' || id === 'sTo') {
